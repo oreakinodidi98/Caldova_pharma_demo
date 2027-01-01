@@ -8,12 +8,12 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.security.test.context.support.WithMockUser;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -21,25 +21,24 @@ import static org.hamcrest.Matchers.*;
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@WithMockUser("presenter")
 class OraclePagesIT {
     @Autowired private MockMvc mvc;
 
     @Test
     void overviewFiltersAndLineNavigationRenderRealOracleRecords() throws Exception {
-        MvcResult overview = mvc.perform(get("/lines")).andExpect(status().isOk())
+        MvcResult overview = mvc.perform(get("/lines").with(user("presenter"))).andExpect(status().isOk())
                 .andExpect(view().name("lines")).andExpect(model().attribute("totalLines", 160))
                 .andExpect(model().attribute("lines", hasSize(160))).andReturn();
         Document document = Jsoup.parse(overview.getResponse().getContentAsString());
         assertEquals(160, document.select("tbody tr").size());
         assertEquals(1, document.select("h1").size());
         assertFalse(document.select("link[href='/css/legacy.css']").isEmpty());
-        MvcResult filtered = mvc.perform(get("/lines").param("plant", "NB").param("status", "STOPPED"))
+        MvcResult filtered = mvc.perform(get("/lines").param("plant", "NB").param("status", "STOPPED").with(user("presenter")))
                 .andExpect(status().isOk()).andExpect(model().attribute("lines", hasSize(3))).andReturn();
         Document table = Jsoup.parse(filtered.getResponse().getContentAsString());
         String href = table.select("a[href*='/lines/1?']").first().attr("href");
         assertTrue(href.contains("plant=NB") && href.contains("status=STOPPED"));
-        mvc.perform(get(href)).andExpect(status().isOk()).andExpect(view().name("line-detail"))
+        mvc.perform(get(href).with(user("presenter"))).andExpect(status().isOk()).andExpect(view().name("line-detail"))
                 .andExpect(content().string(containsString("ALM-204")))
                 .andExpect(content().string(containsString("Carton-present sensor")))
                 .andExpect(content().string(containsString("Material availability")))
@@ -52,12 +51,12 @@ class OraclePagesIT {
     @Test
     void invalidInputsMissingLinesAndMutationMethodsAreRejected() throws Exception {
         for (String id : new String[]{"0", "-1", "abc", "99999999999999999999999"}) {
-            mvc.perform(get("/lines/" + id)).andExpect(status().isBadRequest());
+            mvc.perform(get("/lines/" + id).with(user("presenter"))).andExpect(status().isBadRequest());
         }
-        mvc.perform(get("/lines/9999")).andExpect(status().isNotFound());
-        mvc.perform(get("/lines").param("plant", "not-a-plant")).andExpect(status().isBadRequest());
-        mvc.perform(get("/lines/1").param("status", "unknown")).andExpect(status().isBadRequest());
-        mvc.perform(post("/lines/1").with(csrf())).andExpect(status().isMethodNotAllowed())
+        mvc.perform(get("/lines/9999").with(user("presenter"))).andExpect(status().isNotFound());
+        mvc.perform(get("/lines").param("plant", "not-a-plant").with(user("presenter"))).andExpect(status().isBadRequest());
+        mvc.perform(get("/lines/1").param("status", "unknown").with(user("presenter"))).andExpect(status().isBadRequest());
+        mvc.perform(post("/lines/1").with(csrf()).with(user("presenter"))).andExpect(status().isMethodNotAllowed())
                 .andExpect(header().string("Allow", "GET, HEAD"));
     }
 
@@ -70,7 +69,7 @@ class OraclePagesIT {
                         "UPDATE CALDOVA_OWNER.production_line SET line_status='RUNNING' "
                         + "WHERE plant_id=2 AND line_status='ATTENTION'");
                 owner.commit();
-                mvc.perform(get("/lines").param("plant", "WH").param("status", "ATTENTION"))
+                mvc.perform(get("/lines").param("plant", "WH").param("status", "ATTENTION").with(user("presenter")))
                         .andExpect(status().isOk()).andExpect(model().attribute("lines", hasSize(0)));
             } finally {
                 owner.createStatement().executeUpdate(
@@ -79,7 +78,7 @@ class OraclePagesIT {
                 owner.commit();
             }
         }
-        mvc.perform(get("/lines").param("plant", "WH").param("status", "ATTENTION"))
+        mvc.perform(get("/lines").param("plant", "WH").param("status", "ATTENTION").with(user("presenter")))
                 .andExpect(status().isOk()).andExpect(model().attribute("lines", hasSize(6)));
     }
 
@@ -93,7 +92,7 @@ class OraclePagesIT {
             }
             try {
                 updateExcerpt(owner, "<script>alert('demo')</script>");
-                MvcResult result = mvc.perform(get("/lines/1")).andExpect(status().isOk()).andReturn();
+                MvcResult result = mvc.perform(get("/lines/1").with(user("presenter"))).andExpect(status().isOk()).andReturn();
                 Document page = Jsoup.parse(result.getResponse().getContentAsString());
                 assertTrue(page.select("script").isEmpty());
                 assertTrue(page.text().contains("<script>alert('demo')</script>"));
